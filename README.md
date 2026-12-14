@@ -13,7 +13,7 @@ The **OhSpotted Company Monitoring API** manages the list of company pages and j
 - **Get a Page and Its Latest Change** — One target, with its latest signal.
 - **Pause, Mute or Mark as Seen** — Send paused, muted and/or seen.
 - **Stop Following a Page** — Takes the page off the list.
-- **Plan and Remaining Credits** — The plan, the credits left, how many pages are followed and how many the plan allows, and the credits the active pages use in 30 days.
+- **Plan and Remaining Credits** — The plan, the credits left, how many pages are followed and how many the plan allows, the credits the active pages use in 30 days, and the API and MCP requests made this month out of the plan's.
 
 Use it for competitor monitoring, account watching, market intelligence and keeping a CRM's company data fresh.
 
@@ -244,7 +244,7 @@ Example response from the API reference, abridged.
 | `targets[].name` | string | From the latest read; null before it |
 | `targets[].headline` | string | Headline, tagline or job's company |
 | `targets[].status` | string |  |
-| `targets[].pause_reason` | string | Why a paused page is paused: you, no credits left, or beyond the free plan |
+| `targets[].pause_reason` | string | Why a paused page is paused: you, no credits left, beyond what the plan reads, or our team |
 | `targets[].muted` | boolean | Left out of the daily email |
 | `targets[].waiting_first_read` | boolean | The first read isn't done yet |
 | `targets[].unavailable` | boolean | The page can't be read any more |
@@ -362,7 +362,7 @@ Example response from the API reference, abridged.
 | `name` | string | From the latest read; null before it |
 | `headline` | string | Headline, tagline or job's company |
 | `status` | string |  |
-| `pause_reason` | string | Why a paused page is paused: you, no credits left, or beyond the free plan |
+| `pause_reason` | string | Why a paused page is paused: you, no credits left, beyond what the plan reads, or our team |
 | `muted` | boolean | Left out of the daily email |
 | `waiting_first_read` | boolean | The first read isn't done yet |
 | `unavailable` | boolean | The page can't be read any more |
@@ -488,7 +488,7 @@ Example response from the API reference, abridged.
 | `name` | string | From the latest read; null before it |
 | `headline` | string | Headline, tagline or job's company |
 | `status` | string |  |
-| `pause_reason` | string | Why a paused page is paused: you, no credits left, or beyond the free plan |
+| `pause_reason` | string | Why a paused page is paused: you, no credits left, beyond what the plan reads, or our team |
 | `muted` | boolean | Left out of the daily email |
 | `waiting_first_read` | boolean | The first read isn't done yet |
 | `unavailable` | boolean | The page can't be read any more |
@@ -567,7 +567,7 @@ Example response from the API reference, abridged.
 
 ## Plan and Remaining Credits
 
-The plan, the credits left, how many pages are followed and how many the plan allows, and the credits the active pages use in 30 days. Everything here uses the account's own list and credits, like the app: each page followed is read once a day, never in real time, and costs 2 credits a day for a profile, 3 for a company page and 1 for a job. The free plan includes 120 credits a month and up to 2 pages; the Spotter plan, or credits left from a bought pack, up to 200. The API itself is not billed: an account can make 600 requests an hour, and add 60 pages an hour.
+The plan, the credits left, how many pages are followed and how many the plan allows, the credits the active pages use in 30 days, and the API and MCP requests made this month out of the plan's. Not counted as a request. Everything here uses the account's own list and credits, like the app: each page followed is read once a day and costs 2 credits a day for a profile, 3 for a company page and 1 for a job. The free plan includes 120 credits a month and up to 2 pages; the Spotter plan, or credits left from a bought pack, up to 200. The API itself is not billed, but counted per calendar month (UTC) and per minute, in the space a key works in, on its owner's plan: 200 a month and 30 a minute on the free plan, 5,000 and 60 with a bought pack, 50,000 and 120 on Spotter, 500,000 and 300 on Signals. Every counted answer tells the month's quota in X-RateLimit-Limit, what's left in X-RateLimit-Remaining and when it starts again in X-RateLimit-Reset (Unix seconds); past the month's requests, 402 api_limit until the 1st, past the minute's, 429 rate_limited with Retry-After. GET /usage (get_usage), which says how many are left, and the Chrome extension's own requests aren't counted toward the month (its per-minute bound still holds); its key counts like any other on the rest of the API and over MCP. An account can also add 60 pages an hour. A key made in a team workspace works in that workspace's list, on its owner's plan and credits, with its member's role there (a viewer's key only reads); the X-Workspace header (or ?workspace=) may name the key's space ("personal" for your own), never another.
 
 `GET https://www.ohspotted.com/api/v1/usage` · **No credit** · [API reference](https://www.ohspotted.com/docs)
 
@@ -602,13 +602,17 @@ print(data)
 type PlanAndRemainingCredits = {
   plan?: string;
   plan_name?: string;
+  plan_offered_until?: string;
   credits?: number;
   targets?: number;
   target_limit?: number;
   monthly_credits?: number;
   simulated?: boolean;
   reads_enabled?: boolean;
-  requests_per_hour?: number;
+  api_requests_used?: number;
+  api_requests_limit?: number;
+  api_requests_reset_at?: string;
+  api_requests_per_minute?: number;
   manage_url?: string;
 };
 
@@ -629,13 +633,17 @@ Example response from the API reference, abridged.
 {
   "plan": "free",
   "plan_name": "Free",
+  "plan_offered_until": null,
   "credits": 96,
   "targets": 1,
   "target_limit": 2,
   "monthly_credits": 60,
   "simulated": false,
   "reads_enabled": true,
-  "requests_per_hour": 600,
+  "api_requests_used": 12,
+  "api_requests_limit": 200,
+  "api_requests_reset_at": "2026-12-01T00:00:00.000Z",
+  "api_requests_per_minute": 30,
   "manage_url": "https://www.ohspotted.com/app"
 }
 ```
@@ -644,15 +652,19 @@ Example response from the API reference, abridged.
 
 | Field | Type | Description |
 |---|---|---|
-| `plan` | string | Plan id |
-| `plan_name` | string | Display name of the plan |
-| `credits` | integer | Credits left, packs included |
+| `plan` | string | Plan id: free, spotter, or signals above it. Null in a team workspace for a role that doesn't see its billing (member, viewer) |
+| `plan_name` | string | Display name of the plan. Null in a team workspace for a role that doesn't see its billing (member, viewer) |
+| `plan_offered_until` | string | When the plan ends, if our team offered it: the account then goes back to the free plan unless the plan is chosen. Null on a plan paid for and on the free plan. |
+| `credits` | integer | Credits left, packs included. Null in a team workspace for a role that doesn't see its billing (member, viewer) |
 | `targets` | integer | Pages on the list |
 | `target_limit` | integer | Pages the plan allows |
 | `monthly_credits` | integer | Credits the active pages use in 30 days, at one read a day each |
 | `simulated` | boolean | True in demo mode: the news is made up, not read from real pages |
 | `reads_enabled` | boolean | False when no page is being looked at (the service isn't set up to read yet) |
-| `requests_per_hour` | integer | Requests an account can make an hour |
+| `api_requests_used` | integer | API and MCP requests the space made this month (UTC), refused ones left out |
+| `api_requests_limit` | integer | Requests the plan allows per month: 200 a month and 30 a minute on the free plan, 5,000 and 60 with a bought pack, 50,000 and 120 on Spotter, 500,000 and 300 on |
+| `api_requests_reset_at` | string | When the month's requests start again: the 1st of next month, 00:00 UTC |
+| `api_requests_per_minute` | integer | Requests the plan allows per minute: past them, 429 rate_limited |
 | `manage_url` | string | Where to manage the account in the app |
 
 ## Code examples in other languages
